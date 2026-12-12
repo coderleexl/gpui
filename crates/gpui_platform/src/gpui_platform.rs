@@ -3,6 +3,18 @@
 
 pub use gpui::Platform;
 
+#[cfg(all(
+    feature = "skia",
+    any(target_os = "linux", target_os = "freebsd"),
+    not(target_env = "ohos")
+))]
+pub use gpui_platform_linux::SkiaBackend;
+#[cfg(all(
+    any(target_os = "linux", target_os = "freebsd"),
+    not(target_env = "ohos")
+))]
+pub use gpui_platform_linux::{Renderer, selected_renderer, set_renderer};
+
 #[cfg(target_family = "wasm")]
 pub use gpui_platform_web::WebBackendPreference;
 
@@ -120,16 +132,13 @@ pub fn current_headless_renderer() -> anyhow::Result<Option<Box<dyn gpui::Platfo
             gpui_platform_macos::metal_renderer::MetalHeadlessRenderer::new()?,
         ))),
         target_os = "linux" => {
-            let name = std::env::var("GPUI_RENDERER")
-                .or_else(|_| std::env::var("WACOS_RENDERER"))
-                .unwrap_or_default();
-            match name.as_str() {
-                "" | "wgpu" => Ok(Some(Box::new(gpui_renderer_wgpu::WgpuHeadlessRenderer::new()?))),
-                #[cfg(feature = "skia")]
-                "skia" => Ok(Some(Box::new(gpui_renderer_skia::Headless::new()?))),
-                #[cfg(not(feature = "skia"))]
-                "skia" => anyhow::bail!("GPUI_RENDERER=skia requires the gpui_platform/skia Cargo feature"),
-                other => anyhow::bail!("Unknown GPUI_RENDERER={other:?}. Choose skia or wgpu"),
+            if selected_renderer()? == Renderer::Wgpu {
+                Ok(Some(Box::new(gpui_renderer_wgpu::WgpuHeadlessRenderer::new()?)))
+            } else {
+                cfg_select! {
+                    feature = "skia" => Ok(Some(Box::new(gpui_renderer_skia::Headless::new()?))),
+                    _ => anyhow::bail!("The Skia headless renderer requires the gpui_platform/skia Cargo feature"),
+                }
             }
         },
         target_os = "windows" => Ok(Some(Box::new(

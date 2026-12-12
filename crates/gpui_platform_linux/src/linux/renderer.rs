@@ -1,5 +1,5 @@
 //! The window owns presentation and drops the renderer before its native handles.
-use anyhow::{Result, bail};
+use anyhow::Result;
 use gpui::{DevicePixels, GpuSpecs, PlatformAtlas, Scene, Size};
 use gpui_renderer_wgpu::{CompositorGpuHint, GpuContext, WgpuRenderer, WgpuSurfaceConfig};
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
@@ -32,33 +32,26 @@ pub(super) fn create_renderer<W>(
 where
     W: HasWindowHandle + HasDisplayHandle + Clone + Send + Sync + Debug + 'static,
 {
-    let name = std::env::var("GPUI_RENDERER")
-        .or_else(|_| std::env::var("WACOS_RENDERER"))
-        .unwrap_or_default();
-    match name.as_str() {
-        "" | "wgpu" => {
+    match crate::selected_renderer()? {
+        crate::Renderer::Wgpu => {
             log::info!("GPUI renderer: wgpu");
             Ok(Box::new(WgpuRenderer::new(
                 context, window, config, compositor,
             )?))
         }
         #[cfg(feature = "skia")]
-        "skia" => {
-            let backend = std::env::var("GPUI_SKIA_BACKEND").unwrap_or_else(|_| "auto".into());
+        crate::Renderer::Skia(backend) => {
             let skia = gpui_renderer_skia::SkiaRenderer::new(
                 window.clone(),
                 config.size,
                 config.transparent,
-                backend.parse()?,
+                backend,
                 compositor.map(|hint| (hint.vendor_id, hint.device_id)),
                 raster,
             )?;
             log::info!("GPUI renderer: Skia {:?}", skia.gpu_specs());
             Ok(Box::new(skia))
         }
-        #[cfg(not(feature = "skia"))]
-        "skia" => bail!("GPUI_RENDERER=skia requires the gpui_platform/skia Cargo feature"),
-        other => bail!("Unknown GPUI_RENDERER={other:?}. Choose skia or wgpu"),
     }
 }
 

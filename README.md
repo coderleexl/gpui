@@ -37,8 +37,17 @@ OpenGL or CPU rasterization at launch. The original wgpu renderer stays availabl
 in the same binary. See the [Skia guide](crates/gpui_renderer_skia/README.md)
 for the glass example, renderer options and tests.
 
+Enable `gpui_platform/skia` and choose a renderer in `main` before opening any
+windows. Without an explicit selection, GPUI reads `GPUI_RENDERER` and defaults
+to wgpu.
+
+```rust
+use gpui_platform::{Renderer, SkiaBackend, set_renderer};
+set_renderer(Renderer::Skia(SkiaBackend::Auto))?;
+```
+
 ```sh
-GPUI_RENDERER=skia cargo run --locked -p gpui_platform --features skia,x11,wayland --example skia -- --animate
+cargo run --locked -p gpui_platform --features skia,x11,wayland --example skia -- --skia --animate
 ```
 
 ## Optional Dependency Patches

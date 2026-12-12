@@ -2,8 +2,22 @@
 //! Use --animate for motion, --transparent for an alpha window, and
 //! --no-glass to compare the same primitives on Skia and wgpu.
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
-fn main() {
-    demo::run()
+fn main() -> anyhow::Result<()> {
+    use gpui_platform::{Renderer, SkiaBackend, set_renderer};
+
+    // A choice in main applies to every window. With no flag, keep the
+    // application's normal environment-based selection.
+    for arg in std::env::args().skip(1) {
+        if arg == "--wgpu" {
+            set_renderer(Renderer::Wgpu)?;
+        } else if arg == "--skia" {
+            set_renderer(Renderer::Skia(SkiaBackend::Auto))?;
+        } else if let Some(value) = arg.strip_prefix("--skia=") {
+            set_renderer(Renderer::Skia(value.parse()?))?;
+        }
+    }
+    demo::run();
+    Ok(())
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "freebsd")))]

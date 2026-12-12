@@ -47,6 +47,31 @@ fn glass(sigma: f32, refraction: f32) -> PaintSurface {
 }
 
 #[test]
+fn startup_selection_controls_offscreen_rendering() -> Result<()> {
+    use gpui_platform::{
+        Renderer, SkiaBackend, current_headless_renderer, selected_renderer, set_renderer,
+    };
+
+    let selection = Renderer::Skia(SkiaBackend::Cpu);
+    set_renderer(selection)?;
+    set_renderer(selection)?;
+    assert!(set_renderer(Renderer::Wgpu).is_err());
+    assert_eq!(selected_renderer()?, selection);
+
+    // A Skia-only effect proves the factory used the selected renderer.
+    let mut scene = Scene::default();
+    scene.insert_primitive(quad(region(0., 0., 48., 64.), red()));
+    scene.insert_primitive(quad(region(48., 0., 48., 64.), blue()));
+    scene.insert_primitive(glass(4., 0.));
+    scene.finish();
+    let mut renderer = current_headless_renderer()?.context("missing Linux renderer")?;
+    let image = renderer.render_scene_to_image(&scene, size(DevicePixels(96), DevicePixels(64)))?;
+    let pixel = image.get_pixel(47, 24).0;
+    assert!(pixel[0] > 60 && pixel[2] > 60, "{pixel:?}");
+    Ok(())
+}
+
+#[test]
 fn blur_reads_only_preceding_layers_and_clips_to_the_mask() -> Result<()> {
     let mut scene = Scene::default();
     scene.insert_primitive(quad(region(0., 0., 48., 64.), red()));

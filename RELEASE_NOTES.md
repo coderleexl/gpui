@@ -51,6 +51,7 @@ renames **Unreleased** to the version and date, and starts a new empty
 
 ### Added
 
+- gpui_platform: Choose the Linux renderer once in `main` with `set_renderer` and read the process-wide choice with `selected_renderer`. An explicit choice overrides the environment for windows and offscreen rendering.
 - gpui_platform_linux: Opt into Skia with the `skia` feature and `GPUI_RENDERER=skia` on Linux Wayland and X11. wgpu remains the default.
 - gpui: Add `FontFaceInfo`, which a platform text system builds from a face's OpenType tables, given the `ColorGlyphSupport` of its rasterizer, to tell which glyphs to shape as emoji and which `FallbackFontClass` the face reports missing glyphs with. The macOS, Windows, Linux and web text systems all use it. `FallbackFontClass` now implements `Default`. ([#430](https://github.com/zed-industries/gpui/pull/430))
 - gpui: `gpui::queue` and its `PriorityQueueSender` and `PriorityQueueReceiver` re-exports are available on every target. They were limited to Windows, Linux, FreeBSD and the web unless the `test-support` or `bench-support` feature was on. ([#398](https://github.com/zed-industries/gpui/pull/398))

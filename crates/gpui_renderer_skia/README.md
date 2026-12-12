@@ -12,9 +12,9 @@ From the repository root in a graphical session, run the following commands.
 
 ```sh
 cargo build --locked -p gpui_platform --features skia,x11,wayland --example skia
-GPUI_RENDERER=skia target/debug/examples/skia --animate
-GPUI_RENDERER=skia GPUI_SKIA_BACKEND=cpu target/debug/examples/skia --transparent
-GPUI_RENDERER=wgpu target/debug/examples/skia --animate --no-glass
+target/debug/examples/skia --skia --animate
+target/debug/examples/skia --skia=cpu --transparent
+target/debug/examples/skia --wgpu --animate --no-glass
 ```
 
 The example prints the window system, renderer and driver to stderr. Use
@@ -34,7 +34,41 @@ first build needs the matching rust-skia binary cache download or the native
 Skia build toolchain. The Linux platform still uses the text system from
 `gpui_renderer_wgpu`. Selecting Skia does not create a wgpu device for the window.
 
-## Configuration
+## Select the renderer in main
+
+Enable the `skia` feature on `gpui_platform` and call `set_renderer` before
+creating the first window or offscreen renderer. This example uses the
+application's existing `open_windows` startup function.
+
+```rust
+use gpui_platform::{Renderer, SkiaBackend, set_renderer};
+
+fn main() -> gpui::Result<()> {
+    set_renderer(Renderer::Skia(SkiaBackend::Auto))?;
+    gpui_platform::application().run(open_windows);
+    Ok(())
+}
+```
+
+| Choice in Rust | Glass demo flag | Behavior |
+| --- | --- | --- |
+| `Renderer::Skia(SkiaBackend::Auto)` | `--skia` | Try Vulkan, EGL OpenGL, then CPU. |
+| `Renderer::Skia(SkiaBackend::Vulkan)` | `--skia=vulkan` | Require Vulkan. |
+| `Renderer::Skia(SkiaBackend::Gl)` | `--skia=gl` | Require EGL OpenGL. |
+| `Renderer::Skia(SkiaBackend::Cpu)` | `--skia=cpu` | Use CPU rasterization. |
+| `Renderer::Wgpu` | `--wgpu` | Use wgpu. |
+
+The choice applies to all windows in this process, including windows opened
+after a display switch. Calling `set_renderer` again with the same value succeeds.
+Changing it returns an error. To switch engines, restart the application with
+a different choice. The demo uses the same API in its [main function](../gpui_platform/examples/skia.rs).
+
+## Environment defaults
+
+An explicit selection takes precedence over all three environment variables.
+Without one, the first window, offscreen renderer or call to
+`gpui_platform::selected_renderer()?` resolves and stores the choice.
+Check `window.gpu_specs()` to identify the device actually in use.
 
 | Variable | Values | Behavior |
 | --- | --- | --- |
@@ -47,8 +81,8 @@ Vulkan needs a Vulkan 1.1 device and a graphics queue that can present to the
 window surface. Ganesh renders into the swapchain images, with acquisition and
 presentation synchronized on the same queue. OpenGL uses the window's EGL
 framebuffer. CPU rendering uses shared memory on Wayland and softbuffer on
-X11. Offscreen tests with `headless-renderer` and `GPUI_RENDERER=skia` always
-use Skia raster, independently of the window backend setting.
+X11. Offscreen tests with `headless-renderer` always use Skia raster when Skia
+is selected, independently of the window backend setting.
 
 ## Scene and effects
 
