@@ -1273,11 +1273,27 @@ impl From<PolychromeSprite> for Primitive {
 #[derive(Clone, Debug)]
 #[allow(missing_docs)]
 pub struct PaintSurface {
+    #[cfg(all(feature = "skia", any(target_os = "linux", target_os = "freebsd")))]
+    pub glass: GlassEffect,
     pub order: DrawOrder,
     pub bounds: Bounds<ScaledPixels>,
     pub content_mask: ContentMask<ScaledPixels>,
     #[cfg(any(target_os = "macos", target_os = "ios"))]
     pub image_buffer: objc2_core_foundation::CFRetained<objc2_core_video::CVPixelBuffer>,
+}
+
+/// A filter of content painted earlier in the same window, in device pixels.
+#[cfg(all(feature = "skia", any(target_os = "linux", target_os = "freebsd")))]
+#[derive(Clone, Debug)]
+pub struct GlassEffect {
+    /// Rounded clip for the filtered area.
+    pub radii: Corners<ScaledPixels>,
+    /// Standard deviation of the background blur.
+    pub sigma: f32,
+    /// Maximum displacement near the glass edge.
+    pub refraction: f32,
+    /// Inherited element opacity.
+    pub opacity: f32,
 }
 
 impl From<PaintSurface> for Primitive {
@@ -1358,6 +1374,10 @@ pub struct PathTile {
 pub struct PaintedPath {
     order: DrawOrder,
     bounds: Bounds<ScaledPixels>,
+    // The tiled GPU representation duplicates and reorders segments. Keep
+    // the shared contours to let canvas renderers recover winding and holes.
+    #[cfg(feature = "skia")]
+    outline: (Path, f32),
     tiles: Rc<PathTiles>,
     paint: PathPaint,
 }
@@ -1384,9 +1404,17 @@ impl PaintedPath {
         Self {
             order: 0,
             bounds: tiles.painted_bounds(),
+            #[cfg(feature = "skia")]
+            outline: (path, scale_factor),
             tiles: Rc::new(tiles),
             paint,
         }
+    }
+
+    #[cfg(feature = "skia")]
+    #[doc(hidden)]
+    pub fn outline(&self) -> (&[PathCurve], f32, &PathPaint) {
+        (&self.outline.0.curves, self.outline.1, &self.paint)
     }
 
     pub fn tile_count(&self) -> usize {

@@ -119,7 +119,19 @@ pub fn current_headless_renderer() -> anyhow::Result<Option<Box<dyn gpui::Platfo
         target_os = "macos" => Ok(Some(Box::new(
             gpui_platform_macos::metal_renderer::MetalHeadlessRenderer::new()?,
         ))),
-        target_os = "linux" => Ok(Some(Box::new(gpui_renderer_wgpu::WgpuHeadlessRenderer::new()?))),
+        target_os = "linux" => {
+            let name = std::env::var("GPUI_RENDERER")
+                .or_else(|_| std::env::var("WACOS_RENDERER"))
+                .unwrap_or_default();
+            match name.as_str() {
+                "" | "wgpu" => Ok(Some(Box::new(gpui_renderer_wgpu::WgpuHeadlessRenderer::new()?))),
+                #[cfg(feature = "skia")]
+                "skia" => Ok(Some(Box::new(gpui_renderer_skia::Headless::new()?))),
+                #[cfg(not(feature = "skia"))]
+                "skia" => anyhow::bail!("GPUI_RENDERER=skia requires the gpui_platform/skia Cargo feature"),
+                other => anyhow::bail!("Unknown GPUI_RENDERER={other:?}. Choose skia or wgpu"),
+            }
+        },
         target_os = "windows" => Ok(Some(Box::new(
             gpui_platform_windows::D3D11HeadlessRenderer::new()?,
         ))),

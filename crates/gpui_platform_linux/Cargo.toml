@@ -16,6 +16,7 @@ path = "src/gpui_platform_linux.rs"
 doctest = false
 
 [features]
+skia = ["dep:gpui_renderer_skia", "dep:memmap2", "dep:tempfile"]
 default = ["wayland", "x11"]
 test-support = ["gpui/test-support"]
 wayland = [
@@ -58,13 +59,16 @@ bytemuck.workspace = true
 futures.workspace = true
 gpui.workspace = true
 gpui_util.workspace = true
+gpui_renderer_skia = { workspace = true, optional = true }
 gpui_renderer_wgpu = { workspace = true, optional = true, features = ["font-kit"] }
 http_client.workspace = true
 libc.workspace = true
 log.workspace = true
+memmap2 = { version = "0.9", optional = true }
 parking_lot.workspace = true
 smallvec.workspace = true
 strum.workspace = true
+tempfile = { version = "3", optional = true }
 url.workspace = true
 uuid.workspace = true
 

@@ -6107,6 +6107,41 @@ impl Window {
         Ok(())
     }
 
+    /// Blur and refract previously painted content in this window, with a rounded clip.
+    /// Draw before the translucent fill. Distances are in logical pixels.
+    /// Only the Linux Skia renderer applies this effect. wgpu skips the filter
+    /// and draws the ordinary fill, so applications should supply a readable tint.
+    #[cfg(all(feature = "skia", any(target_os = "linux", target_os = "freebsd")))]
+    pub fn paint_glass(
+        &mut self,
+        bounds: Bounds<Pixels>,
+        radii: Corners<Pixels>,
+        sigma: Pixels,
+        refraction: Pixels,
+    ) {
+        self.invalidator.debug_assert_paint();
+        let scale = self.scale_factor();
+        let sigma = (f32::from(sigma) * scale).max(0.0);
+        let refraction = (f32::from(refraction) * scale).max(0.0);
+        if !sigma.is_finite() || !refraction.is_finite() || (sigma == 0.0 && refraction == 0.0) {
+            return;
+        }
+        let glass = crate::GlassEffect {
+            radii: radii.scale(scale),
+            sigma,
+            refraction,
+            opacity: self.element_opacity(),
+        };
+        let bounds = self.snap_bounds(bounds);
+        let content_mask = self.snapped_content_mask();
+        self.next_frame.scene.insert_primitive(crate::PaintSurface {
+            order: 0,
+            bounds,
+            content_mask,
+            glass,
+        });
+    }
+
     /// Paint a surface into the scene for the next frame at the current z-index.
     ///
     /// This method should only be called as part of the paint phase of element drawing.

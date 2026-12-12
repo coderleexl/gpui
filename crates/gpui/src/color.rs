@@ -905,7 +905,35 @@ impl LinearColorStop {
     }
 }
 
+/// The source data of a fill for rendering via a 2D canvas.
+#[cfg(feature = "skia")]
+#[doc(hidden)]
+pub enum CanvasFill {
+    Solid(Hsla),
+    Gradient(f32, [LinearColorStop; 2], ColorSpace),
+    Stripes(Hsla, f32, f32),
+    Checkerboard(Hsla, f32),
+}
+
 impl Background {
+    #[cfg(feature = "skia")]
+    #[doc(hidden)]
+    pub fn canvas_fill(&self) -> CanvasFill {
+        let value = self.gradient_angle_or_pattern_height;
+        match self.tag {
+            BackgroundTag::Solid => CanvasFill::Solid(self.solid),
+            BackgroundTag::LinearGradient => {
+                CanvasFill::Gradient(value, self.colors, self.color_space)
+            }
+            BackgroundTag::PatternSlash => CanvasFill::Stripes(
+                self.solid,
+                value / 65535.0 / 255.0,
+                (value % 65535.0) / 255.0,
+            ),
+            BackgroundTag::Checkerboard => CanvasFill::Checkerboard(self.solid, value),
+        }
+    }
+
     /// Returns the solid color if this is a solid background, None otherwise.
     pub fn as_solid(&self) -> Option<Hsla> {
         if self.tag == BackgroundTag::Solid {

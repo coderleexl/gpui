@@ -1,6 +1,7 @@
 use anyhow::{Context as _, anyhow};
 use x11rb::connection::RequestConnection;
 
+use super::super::renderer::{Renderer, create_renderer};
 use crate::linux::X11ClientStatePtr;
 use gpui::{
     AnyWindowHandle, Bounds, Decorations, DevicePixels, ForegroundExecutor, GpuSpecs, Modifiers,
@@ -10,7 +11,7 @@ use gpui::{
     WindowDecorations, WindowKind, WindowParams, WindowVisibility, popup::PopupNotSupportedError,
     px,
 };
-use gpui_renderer_wgpu::{CompositorGpuHint, WgpuRenderer, WgpuSurfaceConfig};
+use gpui_renderer_wgpu::{CompositorGpuHint, WgpuSurfaceConfig};
 
 use gpui_util::{ResultExt, collections::FxHashSet, maybe};
 use raw_window_handle as rwh;
@@ -276,7 +277,7 @@ pub struct X11WindowState {
     scale_factor: f32,
     /// Taken when the window is dropped. Its GPU objects use the X connection, so they mustn't
     /// outlive the window, which a display mode switch relies on.
-    renderer: Option<WgpuRenderer>,
+    renderer: Option<Box<dyn Renderer<RawWindow>>>,
     display: Rc<dyn PlatformDisplay>,
     input_handler: Option<PlatformInputHandler>,
     appearance: WindowAppearance,
@@ -789,7 +790,14 @@ impl X11WindowState {
                     transparent: false,
                     preferred_present_mode: None,
                 };
-                WgpuRenderer::new(gpu_context, &raw_window, config, compositor_gpu)?
+                create_renderer(
+                    gpu_context,
+                    &raw_window,
+                    config,
+                    compositor_gpu,
+                    #[cfg(feature = "skia")]
+                    None,
+                )?
             };
 
             renderer.set_subpixel_layout(is_bgr);
@@ -1828,7 +1836,6 @@ impl PlatformWindow for X11Window {
             .as_ref()
             .expect("the renderer is only taken when the window is dropped")
             .sprite_atlas()
-            .clone()
     }
 
     fn show_window_menu(&self, position: Point<Pixels>) {

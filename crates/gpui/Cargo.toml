@@ -21,6 +21,8 @@ links = "gpui"
 workspace = true
 
 [features]
+# Retain the original path contours and expose backdrop effects to the Skia backend.
+skia = []
 default = ["font-kit", "wayland", "x11", "windows-manifest"]
 test-support = [
     "headless-renderer",

@@ -386,7 +386,7 @@ impl PathBuilder {
 #[derive(Clone, Debug)]
 pub struct Path {
     /// Closed contours of monotone curves, in logical pixels.
-    curves: Arc<[PathCurve]>,
+    pub(crate) curves: Arc<[PathCurve]>,
     even_odd: bool,
 }
 

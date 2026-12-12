@@ -30,6 +30,17 @@ GPUI is pre-1.0 and evolves actively alongside Zed and Delta, so releases can in
 * **[GPUI Rust API Docs (`docs.rs`)](https://docs.rs/gpui):** Searchable reference for every GPUI type, trait, and styling method.
 * **[Official Examples](https://github.com/zed-industries/gpui/tree/main/crates/gpui/examples):** Runnable examples covering layout, text input, virtualized lists, custom shaders, menus, and AccessKit (`cargo run -p gpui --example hello_world`).
 
+## Linux Skia renderer
+
+This fork includes an optional Skia backend for X11 and Wayland. Select Vulkan,
+OpenGL or CPU rasterization at launch. The original wgpu renderer stays available
+in the same binary. See the [Skia guide](crates/gpui_renderer_skia/README.md)
+for the glass example, renderer options and tests.
+
+```sh
+GPUI_RENDERER=skia cargo run --locked -p gpui_platform --features skia,x11,wayland --example skia -- --animate
+```
+
 ## Optional Dependency Patches
 
 Some of GPUI's transitive dependencies have bugs that are fixed in forks but not in any release GPUI can use yet. GPUI doesn't apply these fixes itself, because Cargo ignores `[patch]` sections from dependencies. If you need a fix, add the matching entry to your application's root `Cargo.toml`:

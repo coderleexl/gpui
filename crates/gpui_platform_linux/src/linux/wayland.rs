@@ -4,6 +4,8 @@ mod cursor;
 mod display;
 mod popup;
 mod serial;
+#[cfg(feature = "skia")]
+mod skia_shm;
 mod window;
 
 /// Contains Types for configuring layer_shell surfaces.
