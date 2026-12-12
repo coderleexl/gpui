@@ -189,6 +189,10 @@ impl<W: HasDisplayHandle + HasWindowHandle + Clone + 'static> SkiaRenderer<W> {
         )?);
         Ok(())
     }
+    /// Whether presentation uses native CPU buffers.
+    pub fn is_raster(&self) -> bool {
+        matches!(self.target, Some(Target::Cpu(_)))
+    }
     /// Active rendering API and device.
     pub fn gpu_specs(&self) -> GpuSpecs {
         match &self.target {

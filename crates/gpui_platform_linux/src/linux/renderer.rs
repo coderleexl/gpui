@@ -6,6 +6,10 @@ use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 use std::{fmt::Debug, sync::Arc};
 
 pub(super) trait Renderer<W> {
+    #[cfg(all(feature = "x11", feature = "skia"))]
+    fn needs_x11_flush(&self) -> bool {
+        false
+    }
     fn draw(&mut self, scene: &Scene) -> bool;
     fn sprite_atlas(&self) -> Arc<dyn PlatformAtlas>;
     fn update_drawable_size(&mut self, size: Size<DevicePixels>);
@@ -99,6 +103,10 @@ impl<W> Renderer<W> for gpui_renderer_skia::SkiaRenderer<W>
 where
     W: HasWindowHandle + HasDisplayHandle + Clone + 'static,
 {
+    #[cfg(feature = "x11")]
+    fn needs_x11_flush(&self) -> bool {
+        self.is_raster()
+    }
     fn draw(&mut self, scene: &Scene) -> bool {
         self.draw(scene)
     }

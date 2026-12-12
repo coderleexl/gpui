@@ -1822,6 +1822,11 @@ impl PlatformWindow for X11Window {
         }
 
         renderer.draw(scene);
+        // A shared-memory present can remain queued after the last frame.
+        #[cfg(feature = "skia")]
+        if renderer.needs_x11_flush() {
+            xcb_flush(&self.0.xcb);
+        }
 
         if renderer.needs_redraw() {
             inner.force_render_after_recovery = true;
