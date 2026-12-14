@@ -32,7 +32,7 @@ struct Page {
 impl Page {
     fn new(size: etagere::Size, kind: AtlasTextureKind, is_image: bool, dedicated: bool) -> Self {
         let (format, alpha) = match kind {
-            AtlasTextureKind::Polychrome => (ColorType::BGRA8888, AlphaType::Unpremul),
+            AtlasTextureKind::Polychrome => (ColorType::BGRA8888, AlphaType::Premul),
             AtlasTextureKind::Monochrome | AtlasTextureKind::Subpixel => {
                 (ColorType::Alpha8, AlphaType::Premul)
             }
@@ -66,6 +66,22 @@ impl Page {
                 for (v, p) in dst.iter_mut().zip(src.chunks_exact(4)) {
                     *v = ((p[0] as u16 + p[1] as u16 * 2 + p[2] as u16) / 4) as u8;
                 }
+            } else if tile.texture_id.kind == AtlasTextureKind::Polychrome {
+                // Premultiply incoming straight-alpha BGRA8888 so Skia mipmap generation
+                // and GPU filtering never bleed transparent edge RGB into curved corners.
+                for (d, s) in dst.chunks_exact_mut(4).zip(src.chunks_exact(4)) {
+                    let a = s[3] as u16;
+                    if a == 255 {
+                        d.copy_from_slice(s);
+                    } else if a == 0 {
+                        d.fill(0);
+                    } else {
+                        d[0] = ((s[0] as u16 * a + 127) / 255) as u8;
+                        d[1] = ((s[1] as u16 * a + 127) / 255) as u8;
+                        d[2] = ((s[2] as u16 * a + 127) / 255) as u8;
+                        d[3] = a as u8;
+                    }
+                }
             } else {
                 dst.copy_from_slice(src);
             }
@@ -79,11 +95,17 @@ impl Atlas {
         let page = state.backend.pages.get_mut(&tile.texture_id)?;
         page.live.get(&tile.tile_id.0)?;
         if page.snapshot.is_none() {
-            page.snapshot = images::raster_from_data(
+            let base = images::raster_from_data(
                 &page.info,
                 Data::new_with_owner(page.pixels.clone()),
                 page.info.min_row_bytes(),
             );
+            page.snapshot =
+                if page.dedicated && page.is_image && page.info.width() >= 64 && page.info.height() >= 64 {
+                    base.map(|img| img.with_default_mipmaps().unwrap_or(img))
+                } else {
+                    base
+                };
         }
         page.snapshot.clone()
     }
@@ -134,7 +156,8 @@ impl AtlasBackend for Images {
             "Incorrect Skia tile byte count for {size:?}"
         );
         let requested = size2(width, height);
-        let dedicated = width > 512 || height > 512;
+        let dedicated =
+            (kind == AtlasTextureKind::Polychrome && is_image) || width > 512 || height > 512;
         let tile_id = TileId(self.next);
         self.next = self.next.checked_add(1).context("Out of Skia tile IDs")?;
         let existing = self.pages.iter_mut().find_map(|(&id, page)| {

@@ -416,6 +416,14 @@ impl Vulkan {
         self.device.specs.clone()
     }
 
+    fn drop_chain(&mut self) {
+        // Flush and synchronize Ganesh before dropping the swapchain, then release
+        // cached GPU textures so Intel/Vulkan drivers never alias stale memory on resize.
+        let _ = self.context.flush_submit_and_sync_cpu();
+        self.chain.take();
+        self.context.free_gpu_resources();
+    }
+
     pub fn draw(
         &mut self,
         size: Size<DevicePixels>,
@@ -427,7 +435,7 @@ impl Vulkan {
             .as_ref()
             .is_none_or(|s| s.size != size || s.transparent != transparent)
         {
-            self.chain.take();
+            self.drop_chain();
             self.chain = Some(Swapchain::new(
                 &self.device,
                 &mut self.context,
@@ -452,7 +460,7 @@ impl Vulkan {
             Ok(value) => value,
             Err(vk::Result::NOT_READY | vk::Result::TIMEOUT) => return Ok(false),
             Err(vk::Result::ERROR_OUT_OF_DATE_KHR) => {
-                self.chain.take();
+                self.drop_chain();
                 return Ok(false);
             }
             Err(e) => return Err(e.into()),
@@ -503,12 +511,12 @@ impl Vulkan {
         match result {
             Ok(changed) => {
                 if suboptimal || changed {
-                    self.chain.take();
+                    self.drop_chain();
                 }
                 Ok(true)
             }
             Err(vk::Result::ERROR_OUT_OF_DATE_KHR) => {
-                self.chain.take();
+                self.drop_chain();
                 Ok(false)
             }
             Err(e) => Err(e.into()),

@@ -418,10 +418,12 @@ impl X11Connection {
             .context("Failed to get XCB atoms")?;
 
         let root = xcb_connection.setup().roots[0].root;
-        let compositor_present = check_compositor_present(&xcb_connection, root);
+        let compositor_present = check_compositor_present(&xcb_connection, x_root_index, root);
         let gtk_frame_extents_supported =
             check_gtk_frame_extents_supported(&xcb_connection, &atoms, root);
-        let client_side_decorations_supported = compositor_present && gtk_frame_extents_supported;
+        // Borderless windows via `_MOTIF_WM_HINTS` work on KWin/EWMH WMs even when
+        // `_GTK_FRAME_EXTENTS` is not advertised in `_NET_SUPPORTED`.
+        let client_side_decorations_supported = compositor_present;
         log::info!(
             "x11: compositor present: {}, gtk_frame_extents_supported: {}",
             compositor_present,
@@ -1699,7 +1701,8 @@ impl X11Client {
         let atoms = state.atoms;
         let scale_factor = state.scale_factor;
         let appearance = state.common.borrow().appearance;
-        let compositor_gpu = state.compositor_gpu.take();
+        // Preserve the compositor GPU hint for every window (Skia creates a device per window).
+        let compositor_gpu = state.compositor_gpu;
         let supports_xinput_gestures = state.supports_xinput_gestures;
         let is_bgr = state
             .resource_database
@@ -2267,9 +2270,13 @@ fn detect_compositor_gpu(
     crate::linux::compositor_gpu_hint_from_dev_t(metadata.rdev())
 }
 
-fn check_compositor_present(xcb_connection: &XCBConnection, root: xproto::Window) -> bool {
-    // Method 1: Check for _NET_WM_CM_S{root}
-    let atom_name = format!("_NET_WM_CM_S{}", root);
+fn check_compositor_present(
+    xcb_connection: &XCBConnection,
+    screen_index: usize,
+    root: xproto::Window,
+) -> bool {
+    // Method 1: Check for _NET_WM_CM_S{screen_index}
+    let atom_name = format!("_NET_WM_CM_S{}", screen_index);
     let atom1 = get_reply(
         || format!("Failed to intern {atom_name}"),
         xcb_connection.intern_atom(false, atom_name.as_bytes()),

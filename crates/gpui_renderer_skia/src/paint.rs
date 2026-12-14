@@ -7,9 +7,9 @@ use gpui::{
     TransformationMatrix, Underline,
 };
 use skia_safe::{
-    BlurStyle, Canvas, ClipOp, Color, Color4f, Data, FilterMode, MaskFilter, Matrix, Paint,
-    PathBuilder, PathEffect, PathFillType, RRect, Rect, RuntimeEffect, Surface, TileMode, Vector,
-    canvas::SrcRectConstraint, color_filters, gradient, image_filters,
+    BlurStyle, Canvas, ClipOp, Color, Color4f, Data, FilterMode, MaskFilter, Matrix, MipmapMode,
+    Paint, PathBuilder, PathEffect, PathFillType, RRect, Rect, RuntimeEffect, SamplingOptions,
+    Surface, TileMode, Vector, canvas::SrcRectConstraint, color_filters, gradient, image_filters,
 };
 
 fn rect(bounds: Bounds<ScaledPixels>) -> Rect {
@@ -234,6 +234,7 @@ impl Painter {
                                 true,
                             );
                             let mut paint = Paint::default();
+                            paint.set_anti_alias(true);
                             paint.set_alpha_f(s.opacity);
                             if s.grayscale.as_bool() {
                                 let mut matrix = [0.; 20];
@@ -288,13 +289,11 @@ impl Painter {
         match q.border_style {
             BorderStyle::Solid => {
                 if !inner.is_empty() {
-                    canvas.clip_rrect(
-                        RRect::new_rect_radii(inner, &radii),
-                        ClipOp::Difference,
-                        true,
-                    );
+                    let inner_rrect = RRect::new_rect_radii(inner, &radii);
+                    canvas.draw_drrect(outer, inner_rrect, &paint);
+                } else {
+                    canvas.draw_rrect(outer, &paint);
                 }
-                canvas.draw_rrect(outer, &paint);
             }
             BorderStyle::Dashed => {
                 canvas.clip_rrect(outer, ClipOp::Intersect, true);
@@ -487,11 +486,27 @@ fn sprite(canvas: &Canvas, atlas: &Atlas, tile: &AtlasTile, dst: Rect, paint: &P
         b.size.width.0 as f32,
         b.size.height.0 as f32,
     );
+    let full_image = src.left == 0.
+        && src.top == 0.
+        && src.right == image.width() as f32
+        && src.bottom == image.height() as f32;
+    let sampling = if full_image
+        && image.has_mipmaps()
+        && (dst.width() < src.width() * 0.99 || dst.height() < src.height() * 0.99)
+    {
+        SamplingOptions::new(FilterMode::Linear, MipmapMode::Linear)
+    } else {
+        SamplingOptions::new(FilterMode::Linear, MipmapMode::None)
+    };
     canvas.draw_image_rect_with_sampling_options(
         &image,
-        Some((&src, SrcRectConstraint::Strict)),
+        if full_image {
+            None
+        } else {
+            Some((&src, SrcRectConstraint::Strict))
+        },
         dst,
-        FilterMode::Linear,
+        sampling,
         paint,
     );
 }
