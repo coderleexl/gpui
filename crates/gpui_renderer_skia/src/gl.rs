@@ -14,7 +14,27 @@ use skia_safe::{
     ColorType, Surface,
     gpu::{self, gl},
 };
-use std::num::NonZeroU32;
+use std::{
+    ffi::c_void,
+    num::NonZeroU32,
+    time::{Duration, Instant},
+};
+
+const MAX_RESOURCE_CACHE_BYTES: usize = 64 * 1024 * 1024;
+const DEFERRED_CLEANUP_INTERVAL: Duration = Duration::from_secs(2);
+const DEFERRED_CLEANUP_MAX_AGE: Duration = Duration::from_secs(4);
+
+// FantGPU's proprietary OpenGL driver (libGL_FT_MESA.so 23.3) dereferences a NULL
+// pointer inside glInvalidateBufferData when Skia recycles GrGLBuffer objects after
+// cache eviction. Per OpenGL ARB_invalidate_subdata, invalidation is purely an
+// optimization hint; a no-op preserves GrGLInterface::validate() and avoids the crash.
+unsafe extern "C" fn noop_invalidate_buffer_data(_buffer: u32) {}
+unsafe extern "C" fn noop_invalidate_buffer_sub_data(
+    _buffer: u32,
+    _offset: isize,
+    _length: isize,
+) {
+}
 
 pub(super) struct Gl {
     // Drop Skia resources before their EGL context and native window surface.
@@ -24,6 +44,7 @@ pub(super) struct Gl {
     target: WindowTarget<WindowSurface>,
     samples: usize,
     stencil: usize,
+    last_cleanup: Instant,
     pub specs: GpuSpecs,
 }
 
@@ -85,10 +106,25 @@ impl Gl {
             driver_name: "Skia Ganesh / EGL".into(),
             driver_info,
         };
-        let interface = gl::Interface::new_load_with_cstr(|name| display.get_proc_address(name))
-            .context("Loading Skia GL interface")?;
-        let skia =
+        let is_fantasy_gpu = specs.device_name.to_lowercase().contains("fantasy");
+        let interface = gl::Interface::new_load_with_cstr(|name| {
+            if is_fantasy_gpu {
+                match name.to_bytes() {
+                    b"glInvalidateBufferData" => {
+                        return noop_invalidate_buffer_data as *const () as *const c_void;
+                    }
+                    b"glInvalidateBufferSubData" => {
+                        return noop_invalidate_buffer_sub_data as *const () as *const c_void;
+                    }
+                    _ => {}
+                }
+            }
+            display.get_proc_address(name)
+        })
+        .context("Loading Skia GL interface")?;
+        let mut skia =
             gpu::direct_contexts::make_gl(interface, None).context("Creating Skia GL device")?;
+        skia.set_resource_cache_limit(MAX_RESOURCE_CACHE_BYTES);
         let mut gl = Self {
             surface: None,
             skia,
@@ -96,6 +132,7 @@ impl Gl {
             target,
             samples: config.num_samples() as usize,
             stencil: config.stencil_size() as usize,
+            last_cleanup: Instant::now(),
             specs,
         };
         gl.resize(size)?;
@@ -153,6 +190,11 @@ impl Gl {
             .flush_and_submit_surface(surface, None)
             .map_err(|e| anyhow::anyhow!("GL flush failed: {e:?}"))?;
         self.target.swap_buffers(&self.current)?;
+        if self.last_cleanup.elapsed() >= DEFERRED_CLEANUP_INTERVAL {
+            self.skia
+                .perform_deferred_cleanup(DEFERRED_CLEANUP_MAX_AGE, None);
+            self.last_cleanup = Instant::now();
+        }
         Ok(())
     }
 }

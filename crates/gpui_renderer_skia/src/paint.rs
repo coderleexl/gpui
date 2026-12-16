@@ -362,12 +362,17 @@ impl Painter {
         }
         let sigma = glass.sigma.min(128.);
         let margin = (3. * sigma + glass.refraction + 1.).ceil();
-        let region = skia_safe::IRect::new(
-            (bounds.left - margin).floor().max(0.) as i32,
-            (bounds.top - margin).floor().max(0.) as i32,
-            ((bounds.right + margin).ceil() as i32).min(surface.width()),
-            ((bounds.bottom + margin).ceil() as i32).min(surface.height()),
-        );
+        // Align the offscreen backdrop capture rectangle outward to a 64px grid so
+        // animated glass panels reuse cached Skia/GL scratch surfaces instead of
+        // allocating a distinct texture size on every animation frame.
+        const ALIGN: i32 = 64;
+        let left = ((bounds.left - margin).floor().max(0.) as i32) & !(ALIGN - 1);
+        let top = ((bounds.top - margin).floor().max(0.) as i32) & !(ALIGN - 1);
+        let right = ((((bounds.right + margin).ceil() as i32) + ALIGN - 1) & !(ALIGN - 1))
+            .min(surface.width());
+        let bottom = ((((bounds.bottom + margin).ceil() as i32) + ALIGN - 1) & !(ALIGN - 1))
+            .min(surface.height());
+        let region = skia_safe::IRect::new(left, top, right, bottom);
         if region.is_empty() {
             return Ok(());
         }

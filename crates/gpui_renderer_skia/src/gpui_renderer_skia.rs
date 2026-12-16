@@ -18,7 +18,32 @@ use atlas::Atlas;
 use gpui::{DevicePixels, GpuSpecs, PlatformAtlas, Scene, Size};
 use paint::Painter;
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
-use std::{str::FromStr, sync::Arc};
+use std::{
+    fs::OpenOptions,
+    io::{BufWriter, Write as _},
+    str::FromStr,
+    sync::{Arc, Mutex, OnceLock},
+    time::{Instant, SystemTime, UNIX_EPOCH},
+};
+
+static PERF_TRACE: OnceLock<Option<Mutex<BufWriter<std::fs::File>>>> = OnceLock::new();
+
+fn perf_trace() -> Option<&'static Mutex<BufWriter<std::fs::File>>> {
+    PERF_TRACE
+        .get_or_init(|| {
+            let path = std::env::var_os("GPUI_PERF_TRACE")?;
+            if path.is_empty() {
+                return None;
+            }
+            let file = OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(path)
+                .ok()?;
+            Some(Mutex::new(BufWriter::new(file)))
+        })
+        .as_ref()
+}
 
 /// Presentation device. Explicit modes never silently switch APIs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -94,6 +119,7 @@ pub struct SkiaRenderer<W: HasDisplayHandle + HasWindowHandle> {
     transparent: bool,
     redraw: bool,
     raster: Option<RasterFactory>,
+    last_frame: Option<Instant>,
 }
 
 impl<W: HasDisplayHandle + HasWindowHandle + Clone + 'static> SkiaRenderer<W> {
@@ -123,6 +149,7 @@ impl<W: HasDisplayHandle + HasWindowHandle + Clone + 'static> SkiaRenderer<W> {
             transparent,
             redraw: false,
             raster,
+            last_frame: None,
         })
     }
 
@@ -134,9 +161,23 @@ impl<W: HasDisplayHandle + HasWindowHandle + Clone + 'static> SkiaRenderer<W> {
         let Some(target) = self.target.as_mut() else {
             return false;
         };
+        let trace = perf_trace();
+        let frame_start = trace.map(|_| Instant::now());
+        let mut paint_us: u128 = 0;
         let paint = |surface: &mut skia_safe::Surface| {
-            self.painter
-                .render(surface, scene, &self.atlas, self.transparent)
+            let p0 = frame_start.map(|_| Instant::now());
+            let r = self
+                .painter
+                .render(surface, scene, &self.atlas, self.transparent);
+            if let Some(p0) = p0 {
+                paint_us = p0.elapsed().as_micros();
+            }
+            r
+        };
+        let backend_tag = match target {
+            Target::Vulkan(_, _) => "vulkan",
+            Target::Gl(_, _) => "gl",
+            Target::Cpu(_) => "cpu",
         };
         let result = match target {
             Target::Vulkan(vk, _) => vk.draw(self.size, self.transparent, paint),
@@ -145,6 +186,27 @@ impl<W: HasDisplayHandle + HasWindowHandle + Clone + 'static> SkiaRenderer<W> {
         };
         match result {
             Ok(presented) => {
+                if presented
+                    && let (Some(trace), Some(start)) = (trace, frame_start)
+                {
+                    let total_us = start.elapsed().as_micros();
+                    let now = Instant::now();
+                    let interval_us = self
+                        .last_frame
+                        .replace(now)
+                        .map_or(0, |prev| now.duration_since(prev).as_micros());
+                    let ts_ms = SystemTime::now()
+                        .duration_since(UNIX_EPOCH)
+                        .map_or(0, |d| d.as_millis());
+                    if let Ok(mut out) = trace.lock() {
+                        let _ = writeln!(
+                            out,
+                            "{{\"ts_ms\":{ts_ms},\"backend\":\"{backend_tag}\",\"w\":{},\"h\":{},\"paint_us\":{paint_us},\"total_us\":{total_us},\"interval_us\":{interval_us}}}",
+                            self.size.width.0, self.size.height.0
+                        );
+                        let _ = out.flush();
+                    }
+                }
                 self.redraw = !presented;
                 presented
             }
